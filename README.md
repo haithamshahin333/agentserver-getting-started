@@ -540,6 +540,67 @@ langgraph dev
 
 ---
 
+## Docker: base image & generating a Dockerfile
+
+When you're ready to containerize, the CLI turns your `langgraph.json` into a Dockerfile / image —
+you don't hand-write one.
+
+### Choose the base image (`image_distro`)
+
+Set `image_distro` in `langgraph.json` to pick the Linux distro for the base image. **`wolfi`** is
+recommended (smaller image, smaller attack surface); the scaffolded template already sets it.
+Options: `"debian"` (default), `"wolfi"`, `"bookworm"`, `"bullseye"` — requires `langgraph-cli >= 0.2.11`.
+
+```json
+{
+  "dependencies": ["."],
+  "graphs": { "agent": "./src/agent/graph.py:graph" },
+  "env": ".env",
+  "python_version": "3.11",
+  "image_distro": "wolfi"
+}
+```
+
+`python_version` + `image_distro` together determine the base tag (`3.11` + `wolfi` →
+`langchain/langgraph-api:3.11-wolfi`). To pin an exact base image instead, set `base_image`, e.g.
+`"base_image": "langchain/langgraph-server:0.2"`.
+
+### Pull the Dockerfile with the CLI (`langgraph dockerfile`)
+
+`langgraph dockerfile SAVE_PATH` renders a Dockerfile from your config — **no Docker daemon needed**:
+
+```bash
+uv run langgraph dockerfile -c langgraph.json Dockerfile
+```
+
+Generated from the scaffolded app (note the **`-wolfi`** base tag, straight from `image_distro`) — trimmed:
+
+```dockerfile
+FROM langchain/langgraph-api:3.11-wolfi
+
+# -- Adding local package . --
+ADD . /deps/app
+# -- Installing all local dependencies (uv pip install -e .) --
+ENV LANGSERVE_GRAPHS='{"agent": "/deps/app/src/agent/graph.py:graph"}'
+WORKDIR /deps/app
+```
+
+> Re-run `langgraph dockerfile` whenever you edit `langgraph.json` — the Dockerfile does **not**
+> auto-update from the config.
+
+### Or build the image in one step (`langgraph build`)
+
+To skip the intermediate Dockerfile and build an image directly (**requires Docker running**):
+
+```bash
+uv run langgraph build -t my-agent            # add e.g. --platform linux/amd64,linux/arm64
+```
+
+> 🔐 Keep API keys **out** of the image — they're runtime environment variables (your `.env` /
+> the `env` key in `langgraph.json`), never baked into a build layer.
+
+---
+
 ## Common gotchas
 
 - **`langgraph: command not found`** → you installed `langgraph-cli` but aren't in the venv.
